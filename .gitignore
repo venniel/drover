@@ -1,0 +1,15 @@
+# Build output
+/tray-proxy.exe
+
+# Local cores and their working directories
+/sing-box.exe
+/mihomo.exe
+/config/
+
+# Settings and logs written at runtime
+/tray-proxy.ini
+*.log
+
+# Editors
+.idea/
+.vscode/
