@@ -57,3 +57,20 @@ func TestTrayTip(t *testing.T) {
 		t.Errorf("tun tooltip = %q, want %q", got, want)
 	}
 }
+
+func TestCoreVersionLabel(t *testing.T) {
+	sb := &controller{coreKind: coreSingBox, coreVersion: "v1.12.0"}
+	if got := sb.menuVersionLabel(); got != "v1.12.0" {
+		t.Errorf("sing-box label = %q, want v1.12.0", got)
+	}
+
+	mh := &controller{coreKind: coreMihomo, coreVersion: "v1.19.35"}
+	if got := mh.menuVersionLabel(); got != "mihomo v1.19.35" {
+		t.Errorf("mihomo label = %q, want mihomo v1.19.35", got)
+	}
+
+	unknown := &controller{coreKind: coreMihomo}
+	if got := unknown.menuVersionLabel(); got != "版本未知" {
+		t.Errorf("unknown label = %q, want 版本未知", got)
+	}
+}

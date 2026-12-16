@@ -98,10 +98,7 @@ func (u *mainUI) buildMenu() (uintptr, bool) {
 	appendMenu(menu, proxyFlags, idMenuSystemProxy, "系统代理")
 
 	if ctl.dashboardURL() != "" {
-		dashboardLabel := "版本未知"
-		if ctl.coreVersion != "" {
-			dashboardLabel = ctl.coreVersion
-		}
+		dashboardLabel := ctl.menuVersionLabel()
 		appendMenu(menu, mfString, idMenuDashboard, dashboardLabel)
 	}
 

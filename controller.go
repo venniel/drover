@@ -417,6 +417,16 @@ func (c *controller) homepageURL() string {
 	return "https://github.com/sagernet/sing-box"
 }
 
+func (c *controller) menuVersionLabel() string {
+	if c.coreVersion == "" {
+		return "版本未知"
+	}
+	if c.coreKind == coreMihomo {
+		return "mihomo " + c.coreVersion
+	}
+	return c.coreVersion
+}
+
 func (c *controller) shutdown() bool {
 	c.mu.Lock()
 	if c.shutdownCompleted {
