@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	settingsWindowClass = "tray-proxy-settings"
+	settingsWindowClass = "drover-settings"
 
 	idSettingsCoreEdit     = 1001
 	idSettingsBrowseCore   = 1002

@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	mainWindowClass = "tray-proxy-main"
+	mainWindowClass = "drover-main"
 	wmAppDispatch   = wmApp + 2
 	trayIconID      = 1
 

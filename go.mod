@@ -1,4 +1,4 @@
-module tray-proxy
+module drover
 
 go 1.27.0
 

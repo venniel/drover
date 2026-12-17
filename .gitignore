@@ -1,5 +1,5 @@
 # Build output
-/tray-proxy.exe
+/drover.exe
 
 # Local cores and their working directories
 /sing-box.exe
@@ -7,7 +7,7 @@
 /config/
 
 # Settings and logs written at runtime
-/tray-proxy.ini
+/drover.ini
 *.log
 
 # Editors

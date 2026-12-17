@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	optionsFilename = "tray-proxy.ini"
-	optionsSection  = "tray-proxy"
+	optionsFilename = "drover.ini"
+	optionsSection  = "drover"
 )
 
 type tunStartMode int

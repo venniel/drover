@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TAG: latest
-      ARTIFACT: tray-proxy.exe
+      ARTIFACT: drover.exe
     steps:
       - name: Delete old workflow runs
         uses: Mattraks/delete-workflow-runs@b3018382ca039b53d238908238bd35d1fb14f8ee # v2.1.0
