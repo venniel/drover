@@ -111,6 +111,82 @@ func TestReadSingBoxConfigCreatesClashAPI(t *testing.T) {
 	}
 }
 
+func TestReadSingBoxConfigMixedOnly(t *testing.T) {
+	cfg, err := readSingBoxConfig(`{
+	  "inbounds": [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 2080}],
+	  "outbounds": [{"type": "direct", "tag": "direct"}]
+	}`)
+	if err != nil {
+		t.Fatalf("readSingBoxConfig: %v", err)
+	}
+	if cfg.ProxyHost != "127.0.0.1" || cfg.ProxyPort != 2080 || cfg.ProxyIsSocks {
+		t.Errorf("proxy = %q:%d socks=%v, want 127.0.0.1:2080 socks=false",
+			cfg.ProxyHost, cfg.ProxyPort, cfg.ProxyIsSocks)
+	}
+	if cfg.HasTun {
+		t.Error("tun should not be detected")
+	}
+	if err := checkSingBoxConfig(cfg); err != nil {
+		t.Errorf("checkSingBoxConfig: %v", err)
+	}
+	if cfg.ConfigWithTun != cfg.ConfigWithoutTun {
+		t.Error("config without tun should be used as-is")
+	}
+	if !strings.Contains(cfg.ConfigWithTun, `"mixed-in"`) || !strings.Contains(cfg.ConfigWithTun, `"listen_port":2080`) {
+		t.Errorf("serialized config lost the mixed inbound: %s", cfg.ConfigWithTun)
+	}
+}
+
+func TestReadSingBoxConfigMixedListenHost(t *testing.T) {
+	cases := []struct {
+		inbound string
+		host    string
+		port    int
+	}{
+		{`{"type":"mixed","listen":"127.0.0.1","listen_port":2080}`, "127.0.0.1", 2080},
+		{`{"type":"mixed","listen":"0.0.0.0","listen_port":2080}`, "127.0.0.1", 2080},
+		{`{"type":"mixed","listen":"::","listen_port":2080}`, "127.0.0.1", 2080},
+		{`{"type":"mixed","listen_port":2080}`, "127.0.0.1", 2080},
+		{`{"type":"mixed","listen":"192.168.1.5","listen_port":2080}`, "192.168.1.5", 2080},
+		{`{"type":"mixed","listen":"127.0.0.1","listen_port":0}`, "", 0},
+	}
+	for _, c := range cases {
+		cfg, err := readSingBoxConfig(`{"inbounds":[` + c.inbound + `]}`)
+		if err != nil {
+			t.Fatalf("readSingBoxConfig(%s): %v", c.inbound, err)
+		}
+		if cfg.ProxyHost != c.host || cfg.ProxyPort != c.port {
+			t.Errorf("inbound %s => %q:%d, want %q:%d",
+				c.inbound, cfg.ProxyHost, cfg.ProxyPort, c.host, c.port)
+		}
+	}
+}
+
+func TestReadSingBoxConfigIgnoresUnusableAndNonMixedInbounds(t *testing.T) {
+	cfg, err := readSingBoxConfig(`{
+	  "inbounds": [
+	    {"type": "mixed", "listen": "127.0.0.1", "listen_port": 2080},
+	    {"type": "mixed", "listen": "0.0.0.0", "listen_port": 0}
+	  ]
+	}`)
+	if err != nil {
+		t.Fatalf("readSingBoxConfig: %v", err)
+	}
+	if cfg.ProxyHost != "127.0.0.1" || cfg.ProxyPort != 2080 {
+		t.Errorf("proxy = %q:%d, want 127.0.0.1:2080", cfg.ProxyHost, cfg.ProxyPort)
+	}
+
+	onlySocks, err := readSingBoxConfig(`{
+	  "inbounds": [{"type": "socks", "tag": "socks-in", "listen": "127.0.0.1", "listen_port": 1080}]
+	}`)
+	if err != nil {
+		t.Fatalf("readSingBoxConfig: %v", err)
+	}
+	if err := checkSingBoxConfig(onlySocks); err == nil {
+		t.Error("expected an error when only a socks inbound exists")
+	}
+}
+
 func TestReadSingBoxConfigErrors(t *testing.T) {
 	if _, err := readSingBoxConfig("{broken"); err == nil {
 		t.Error("expected an error for invalid JSON")

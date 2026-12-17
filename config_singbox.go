@@ -112,9 +112,12 @@ func readSingBoxConfig(jsonText string) (parsedConfig, error) {
 				continue
 			}
 			inboundType := getString(obj, "type")
-			if strings.EqualFold(inboundType, "mixed") {
-				cfg.ProxyHost = getString(obj, "listen")
-				cfg.ProxyPort = parseIntSafe(getString(obj, "listen_port"))
+			if strings.EqualFold(inboundType, "mixed") && cfg.ProxyPort == 0 {
+				port := parseIntSafe(getString(obj, "listen_port"))
+				if port > 0 {
+					cfg.ProxyHost = proxyHostFromBindAddress(getString(obj, "listen"))
+					cfg.ProxyPort = port
+				}
 			}
 			if strings.EqualFold(inboundType, "tun") {
 				cfg.HasTun = true
