@@ -96,15 +96,15 @@ func parseXrayInbounds(root map[string]any, cfg *parsedConfig) {
 		}
 
 		prio := 0
-		socks := false
 		switch protocol {
 		case "mixed":
 			prio = 3
 		case "http":
 			prio = 2
 		case "socks":
+			// Xray's socks inbound dispatches by first byte and also serves
+			// HTTP proxy requests (SOCKS4/4a/5 and HTTP on the same port).
 			prio = 1
-			socks = true
 		default:
 			continue
 		}
@@ -115,7 +115,7 @@ func parseXrayInbounds(root map[string]any, cfg *parsedConfig) {
 		bestPrio = prio
 		cfg.ProxyHost = xrayListenHost(getString(obj, "listen"))
 		cfg.ProxyPort = port
-		cfg.ProxyIsSocks = socks
+		cfg.ProxyIsSocks = false
 	}
 }
 

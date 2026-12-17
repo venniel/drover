@@ -155,11 +155,13 @@ func TestReadXrayConfigProxyPriority(t *testing.T) {
 			port:   8080,
 		},
 		{
-			name:   "socks fallback",
+			// Xray's socks inbound also accepts HTTP proxy requests, so it
+			// must not select the WinINet socks-only system proxy mode.
+			name:   "socks fallback uses HTTP system proxy",
 			config: `{"inbounds":[{"protocol":"socks","port":1080}],"outbounds":[]}`,
 			host:   "127.0.0.1",
 			port:   1080,
-			socks:  true,
+			socks:  false,
 		},
 		{
 			name:   "default wildcard listen",
