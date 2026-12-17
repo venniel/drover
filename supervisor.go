@@ -40,6 +40,7 @@ const (
 	apiCheckTimeout       = 60 * time.Second
 	connectionsFlushLimit = 2 * time.Second
 	selectorQueryTimeout  = time.Second
+	xraySnapshotTimeout   = time.Second
 )
 
 type coreState int32
@@ -107,14 +108,17 @@ type coreCommand struct {
 }
 
 type coreSupervisor struct {
-	kind       coreKind
-	exePath    string
-	externalUI string
-	injectAPI  bool
-	fixedModes []string
-	logger     *logger
-	api        *coreAPIClient
-	onEvent    func(coreEvent)
+	kind          coreKind
+	exePath       string
+	externalUI    string
+	injectAPI     bool
+	fixedModes    []string
+	logger        *logger
+	api           *coreAPIClient
+	xrayAPI       *xrayAPIClient
+	xrayProtocols map[string]string
+	xrayAPITag    string
+	onEvent       func(coreEvent)
 
 	commands chan coreCommand
 	stopCh   chan struct{}
@@ -140,20 +144,23 @@ type coreSupervisor struct {
 	apiDeadline    time.Time
 }
 
-func newCoreSupervisor(kind coreKind, exePath, externalUI string, cfg clashAPIConfig, injectAPI bool, fixedModes []string,
+func newCoreSupervisor(kind coreKind, exePath, externalUI string, cfg parsedConfig,
 	l *logger, onEvent func(coreEvent)) *coreSupervisor {
 	s := &coreSupervisor{
-		kind:       kind,
-		exePath:    exePath,
-		externalUI: externalUI,
-		injectAPI:  injectAPI,
-		fixedModes: slices.Clone(fixedModes),
-		logger:     l,
-		api:        newCoreAPIClient(cfg, l),
-		onEvent:    onEvent,
-		commands:   make(chan coreCommand, 100),
-		stopCh:     make(chan struct{}),
-		done:       make(chan struct{}),
+		kind:          kind,
+		exePath:       exePath,
+		externalUI:    externalUI,
+		injectAPI:     cfg.InjectAPI,
+		fixedModes:    slices.Clone(cfg.FixedModes),
+		logger:        l,
+		api:           newCoreAPIClient(cfg.ClashAPI, l),
+		xrayAPI:       newXrayAPIClient(exePath, cfg.XrayAPI.ConnectAddress(), l),
+		xrayProtocols: cfg.XrayOutboundProtocols,
+		xrayAPITag:    cfg.XrayAPITag,
+		onEvent:       onEvent,
+		commands:      make(chan coreCommand, 100),
+		stopCh:        make(chan struct{}),
+		done:          make(chan struct{}),
 	}
 	atomic.StoreInt32(&s.state, int32(csStopped))
 	go s.run()
@@ -301,6 +308,9 @@ func (s *coreSupervisor) startProcess(configText string) error {
 	if s.kind == coreMihomo {
 		return s.startMihomoProcess(configText)
 	}
+	if s.kind == coreXray {
+		return s.startXrayProcess(configText)
+	}
 	return s.startSingBoxProcess(configText)
 }
 
@@ -408,7 +418,7 @@ func (s *coreSupervisor) startSingBoxProcess(configText string) error {
 }
 
 func (s *coreSupervisor) startMihomoProcess(configText string) error {
-	tempPath, err := writeTempConfig(configText)
+	tempPath, err := writeTempConfig(configText, ".yaml")
 	if err != nil {
 		return err
 	}
@@ -473,8 +483,62 @@ func (s *coreSupervisor) startMihomoProcess(configText string) error {
 	return nil
 }
 
-func writeTempConfig(configText string) (string, error) {
-	file, err := os.CreateTemp("", "drover-*.yaml")
+func (s *coreSupervisor) startXrayProcess(configText string) error {
+	tempPath, err := writeTempConfig(configText, ".json")
+	if err != nil {
+		return err
+	}
+	removeTemp := true
+	defer func() {
+		if removeTemp {
+			_ = os.Remove(tempPath)
+		}
+	}()
+
+	job, err := s.newJob()
+	if err != nil {
+		return err
+	}
+	closeJob := true
+	defer func() {
+		if closeJob {
+			_ = windows.CloseHandle(job)
+		}
+	}()
+
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("CreatePipe (output) failed: %v", err)
+	}
+
+	cmd := exec.Command(s.exePath, "run", "-c", tempPath)
+	cmd.Dir = s.workDir()
+	cmd.Stdout = outW
+	cmd.Stderr = outW
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NEW_CONSOLE | windows.CREATE_NEW_PROCESS_GROUP,
+	}
+
+	if err := cmd.Start(); err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		return fmt.Errorf("CreateProcess failed: %v", err)
+	}
+	_ = outW.Close()
+
+	if err := s.attachProcess(cmd, job, outR); err != nil {
+		_ = outR.Close()
+		return err
+	}
+	closeJob = false
+	removeTemp = false
+	s.tempConfig = tempPath
+	return nil
+}
+
+func writeTempConfig(configText, ext string) (string, error) {
+	file, err := os.CreateTemp("", "drover-*"+ext)
 	if err != nil {
 		return "", fmt.Errorf("Failed to create a temporary configuration file: %v", err)
 	}
@@ -593,8 +657,15 @@ func (s *coreSupervisor) cleanupProcess() {
 
 // --- Clash API queries and commands ---------------------------------------
 
+func (s *coreSupervisor) apiIsConfigured() bool {
+	if s.kind == coreXray {
+		return s.xrayAPI.isConfigured()
+	}
+	return s.api.isConfigured()
+}
+
 func (s *coreSupervisor) initAPICheck() {
-	if !s.api.isConfigured() {
+	if !s.apiIsConfigured() {
 		s.apiCheckActive = false
 		return
 	}
@@ -625,6 +696,15 @@ func (s *coreSupervisor) checkAPIStatus() {
 	}
 	s.apiNextCheck = now.Add(apiCheckInterval)
 
+	if s.kind == coreXray {
+		if version, ready := s.xrayAPI.checkReady(time.Second); ready {
+			s.log("API ready.")
+			s.apiCheckActive = false
+			s.notifyEvent(coreEvent{Kind: cekAPIReady, Version: version})
+		}
+		return
+	}
+
 	if version, ready := s.api.checkReady(); ready {
 		s.log("API ready.")
 		s.apiCheckActive = false
@@ -634,6 +714,10 @@ func (s *coreSupervisor) checkAPIStatus() {
 }
 
 func (s *coreSupervisor) doQueryConfig() {
+	if s.kind == coreXray {
+		// Xray has no Clash-style routing modes.
+		return
+	}
 	text, err := s.api.request("GET", "/configs", "", time.Second)
 	if err != nil {
 		s.log("Config query failed. " + err.Error())
@@ -666,6 +750,9 @@ func (s *coreSupervisor) doQueryConfig() {
 }
 
 func (s *coreSupervisor) doSetMode(mode string) {
+	if s.kind == coreXray {
+		return
+	}
 	body, _ := json.Marshal(map[string]string{"mode": mode})
 	if _, err := s.api.request("PATCH", "/configs", string(body), time.Second); err != nil {
 		s.notifyEvent(coreEvent{Kind: cekError, Msg: "Failed to switch mode. " + err.Error()})
@@ -676,6 +763,20 @@ func (s *coreSupervisor) doSetMode(mode string) {
 
 func (s *coreSupervisor) doQuerySelectorStates(names []string, serial int) {
 	states := make(map[string]string, len(names))
+
+	if s.kind == coreXray {
+		if len(names) > 0 {
+			if infos, err := s.xrayAPI.getBalancers(names, selectorQueryTimeout); err == nil {
+				for _, name := range names {
+					if info, ok := infos[name]; ok {
+						states[name] = info.Override
+					}
+				}
+			}
+		}
+		s.notifyEvent(coreEvent{Kind: cekSelectorStates, SelectorNow: states, SelectorSerial: serial})
+		return
+	}
 
 	text, err := s.api.request("GET", "/proxies", "", selectorQueryTimeout)
 	if err != nil {
@@ -703,6 +804,21 @@ func (s *coreSupervisor) doQuerySelectorStates(names []string, serial int) {
 }
 
 func (s *coreSupervisor) doSetSelectors(tasks []selectorTask, requestID int) {
+	if s.kind == coreXray {
+		hasError := false
+		for _, task := range tasks {
+			if err := s.xrayAPI.overrideBalancer(task.Name, task.Value, time.Second); err != nil {
+				hasError = true
+				s.log(fmt.Sprintf("Selector update failed for %q. %s", task.Name, err.Error()))
+			}
+		}
+		if hasError {
+			s.notifyEvent(coreEvent{Kind: cekError, Msg: "Selector update failed."})
+		}
+		s.notifyEvent(coreEvent{Kind: cekSelectorDone, RequestID: requestID})
+		return
+	}
+
 	hasError := false
 	for _, task := range tasks {
 		body, _ := json.Marshal(map[string]string{"name": task.Value})
@@ -767,7 +883,38 @@ func (s *coreSupervisor) querySelectorSnapshot(names []string) selectorSnapshot 
 		States:  make(map[string]string, len(names)),
 		Members: make(map[string][]string, len(names)),
 	}
-	if len(names) == 0 || !s.api.isConfigured() {
+	if len(names) == 0 {
+		return snapshot
+	}
+
+	if s.kind == coreXray {
+		if !s.xrayAPI.isConfigured() {
+			return snapshot
+		}
+		infos, err := s.xrayAPI.getBalancers(names, xraySnapshotTimeout)
+		if err != nil {
+			return snapshot
+		}
+		for _, name := range names {
+			info, ok := infos[name]
+			if !ok {
+				continue
+			}
+			snapshot.States[name] = info.Override
+			if info.Targets != nil {
+				members := make([]string, 0, len(info.Targets))
+				for _, tag := range info.Targets {
+					if s.isSelectableXrayOutbound(tag) {
+						members = append(members, tag)
+					}
+				}
+				snapshot.Members[name] = members
+			}
+		}
+		return snapshot
+	}
+
+	if !s.api.isConfigured() {
 		return snapshot
 	}
 
@@ -799,6 +946,16 @@ func (s *coreSupervisor) querySelectorSnapshot(names []string) selectorSnapshot 
 		}
 	}
 	return snapshot
+}
+
+func (s *coreSupervisor) isSelectableXrayOutbound(tag string) bool {
+	if tag == "" || tag == s.xrayAPITag {
+		return false
+	}
+	if protocol, ok := s.xrayProtocols[tag]; ok && xraySpecialOutboundProtocols[protocol] {
+		return false
+	}
+	return true
 }
 
 // --- Output capture ------------------------------------------------------
@@ -954,7 +1111,8 @@ func isFatalLine(line string) bool {
 		strings.HasPrefix(line, "panic:") ||
 		strings.HasPrefix(line, "fatal error:") ||
 		strings.HasPrefix(line, "FATA[") ||
-		strings.HasPrefix(line, "PANIC")
+		strings.HasPrefix(line, "PANIC") ||
+		strings.HasPrefix(line, "Failed to start:")
 }
 
 func isErrorLine(line string) bool {

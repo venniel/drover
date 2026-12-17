@@ -145,6 +145,22 @@ func TestExtractCriticalErrorMihomo(t *testing.T) {
 	}
 }
 
+func TestExtractCriticalErrorXray(t *testing.T) {
+	logText := "Xray 26.11.9 (Xray, Penetrates Everything.) abc (go1.27.3 windows/amd64)\n" +
+		"A unified platform for anti-censorship.\n" +
+		"2026/12/17 15:10:07.616394 [Info] infra/conf/serial: Reading config: &{Name:xray.json Format:json}\n" +
+		"Failed to start: app/proxyman/inbound: failed to start proxy > Access is denied."
+	want := "Failed to start: app/proxyman/inbound: failed to start proxy > Access is denied."
+	if got := extractCriticalError(logText); got != want {
+		t.Errorf("xray failure = %q, want %q", got, want)
+	}
+
+	running := "Xray 26.11.9 (Xray, Penetrates Everything.)\n2026/12/17 15:10:39.180610 [Warning] core: Xray 26.11.9 started\n"
+	if got := extractCriticalError(running); got != "" {
+		t.Errorf("healthy xray output = %q, want empty", got)
+	}
+}
+
 func TestQuerySelectorSnapshot(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proxies" {

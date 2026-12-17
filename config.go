@@ -13,11 +13,15 @@ type coreKind int
 const (
 	coreSingBox coreKind = iota
 	coreMihomo
+	coreXray
 )
 
 func (k coreKind) String() string {
-	if k == coreMihomo {
+	switch k {
+	case coreMihomo:
 		return "mihomo"
+	case coreXray:
+		return "xray"
 	}
 	return "sing-box"
 }
@@ -26,6 +30,8 @@ func parseCoreKind(value string) coreKind {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "mihomo":
 		return coreMihomo
+	case "xray":
+		return coreXray
 	default:
 		return coreSingBox
 	}
@@ -40,6 +46,9 @@ type configSelector struct {
 	Outbounds    []string
 	DefaultIndex int
 	DefaultName  string
+	// Auto marks an Xray balancer group whose first entry is an empty tag that
+	// clears the balancer override and returns to the strategy's own selection.
+	Auto bool
 }
 
 type clashAPIConfig struct {
@@ -55,7 +64,25 @@ func (c clashAPIConfig) IsConfigured() bool {
 // ConnectAddress returns the address the HTTP client should dial. A controller
 // bound to a wildcard address is reached through loopback instead.
 func (c clashAPIConfig) ConnectAddress() string {
-	addr := strings.TrimSpace(c.ExternalController)
+	return loopbackConnectAddress(c.ExternalController)
+}
+
+// xrayAPIConfig is the gRPC endpoint exposed by Xray's api config item. Xray
+// has no HTTP controller and no secret, so only the listen address is needed.
+type xrayAPIConfig struct {
+	Listen string
+}
+
+func (c xrayAPIConfig) IsConfigured() bool {
+	return strings.TrimSpace(c.Listen) != ""
+}
+
+func (c xrayAPIConfig) ConnectAddress() string {
+	return loopbackConnectAddress(c.Listen)
+}
+
+func loopbackConnectAddress(raw string) string {
+	addr := strings.TrimSpace(raw)
 	addr = strings.TrimPrefix(addr, "http://")
 	addr = strings.TrimPrefix(addr, "https://")
 	addr = strings.TrimSuffix(addr, "/")
@@ -82,6 +109,9 @@ const onlineDashboardURL = "https://venniel.github.io/Yacd-meta"
 // copy or the hosted yacd page, while mihomo passes controller details to the
 // hosted page and requires a configured controller.
 func (c clashAPIConfig) DashboardURL(kind coreKind) string {
+	if kind == coreXray {
+		return ""
+	}
 	if kind == coreMihomo {
 		if !c.IsConfigured() {
 			return ""
@@ -161,6 +191,11 @@ type parsedConfig struct {
 	InjectAPI  bool
 	FixedModes []string
 	ExternalUI string
+
+	// Xray API endpoint and outbound metadata used to filter balancer members.
+	XrayAPI               xrayAPIConfig
+	XrayOutboundProtocols map[string]string
+	XrayAPITag            string
 }
 
 func readConfigText(path string) (string, error) {

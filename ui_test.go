@@ -69,6 +69,11 @@ func TestCoreVersionLabel(t *testing.T) {
 		t.Errorf("mihomo label = %q, want mihomo v1.19.35", got)
 	}
 
+	xr := &controller{coreKind: coreXray, coreVersion: "26.11.9"}
+	if got := xr.menuVersionLabel(); got != "xray 26.11.9" {
+		t.Errorf("xray label = %q, want xray 26.11.9", got)
+	}
+
 	unknown := &controller{coreKind: coreMihomo}
 	if got := unknown.menuVersionLabel(); got != "版本未知" {
 		t.Errorf("unknown label = %q, want 版本未知", got)

@@ -32,6 +32,8 @@ type appOptions struct {
 	SBConfigFile       string
 	MihomoExe          string
 	MihomoConfigFile   string
+	XrayExe            string
+	XrayConfigFile     string
 	SystemProxyAuto    bool
 	TunStartMode       tunStartMode
 	SelectorMenuLayout selectorMenuLayout
@@ -39,15 +41,21 @@ type appOptions struct {
 }
 
 func (o appOptions) coreExe(kind coreKind) string {
-	if kind == coreMihomo {
+	switch kind {
+	case coreMihomo:
 		return o.MihomoExe
+	case coreXray:
+		return o.XrayExe
 	}
 	return o.SBExe
 }
 
 func (o appOptions) coreConfigFile(kind coreKind) string {
-	if kind == coreMihomo {
+	switch kind {
+	case coreMihomo:
 		return o.MihomoConfigFile
+	case coreXray:
+		return o.XrayConfigFile
 	}
 	return o.SBConfigFile
 }
@@ -57,6 +65,8 @@ type corePaths struct {
 	SBConfigFile     string
 	MihomoExe        string
 	MihomoConfigFile string
+	XrayExe          string
+	XrayConfigFile   string
 }
 
 func loadOptions(filename string) appOptions {
@@ -67,6 +77,8 @@ func loadOptions(filename string) appOptions {
 		SBConfigFile:       "config.json",
 		MihomoExe:          filepath.Join(currentDir, "mihomo.exe"),
 		MihomoConfigFile:   filepath.Join(currentDir, "config.yaml"),
+		XrayExe:            filepath.Join(currentDir, "xray.exe"),
+		XrayConfigFile:     filepath.Join(currentDir, "xray.json"),
 		SystemProxyAuto:    false,
 		TunStartMode:       tsmOff,
 		SelectorMenuLayout: smlAuto,
@@ -86,6 +98,9 @@ func loadOptions(filename string) appOptions {
 	if value, found := iniGet(lines, optionsSection, "mihomo-exe"); found {
 		opts.MihomoExe = resolveOptionPath(currentDir, value, "mihomo.exe")
 	}
+	if value, found := iniGet(lines, optionsSection, "xray-exe"); found {
+		opts.XrayExe = resolveOptionPath(currentDir, value, "xray.exe")
+	}
 
 	if value, found := iniGet(lines, optionsSection, "sing-box-config-file"); found {
 		if !isRootedPath(value) {
@@ -102,6 +117,9 @@ func loadOptions(filename string) appOptions {
 	}
 	if value, found := iniGet(lines, optionsSection, "mihomo-config-file"); found {
 		opts.MihomoConfigFile = resolveOptionPath(currentDir, value, "config.yaml")
+	}
+	if value, found := iniGet(lines, optionsSection, "xray-config-file"); found {
+		opts.XrayConfigFile = resolveOptionPath(currentDir, value, "xray.json")
 	}
 
 	if value, found := iniGet(lines, optionsSection, "tun-start-mode"); found {
@@ -152,6 +170,8 @@ func saveOptions(filename string, core coreKind, paths corePaths, layout selecto
 		lines = iniSet(lines, optionsSection, "sing-box-config-file", paths.SBConfigFile)
 		lines = iniSet(lines, optionsSection, "mihomo-exe", paths.MihomoExe)
 		lines = iniSet(lines, optionsSection, "mihomo-config-file", paths.MihomoConfigFile)
+		lines = iniSet(lines, optionsSection, "xray-exe", paths.XrayExe)
+		lines = iniSet(lines, optionsSection, "xray-config-file", paths.XrayConfigFile)
 		return iniSet(lines, optionsSection, "selector-menu-layout", layoutToValue(layout))
 	})
 }

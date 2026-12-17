@@ -100,6 +100,8 @@ func (u *mainUI) buildMenu() (uintptr, bool) {
 	if ctl.dashboardURL() != "" {
 		dashboardLabel := ctl.menuVersionLabel()
 		appendMenu(menu, mfString, idMenuDashboard, dashboardLabel)
+	} else if ctl.coreKind == coreXray {
+		appendMenu(menu, mfString|mfDisabled, 0, ctl.menuVersionLabel())
 	}
 
 	appendMenu(menu, mfString, idMenuQuit, "退出")
@@ -210,7 +212,11 @@ func (u *mainUI) appendNodeMenu(menu uintptr) {
 			id := uint32(nextID)
 			nextID++
 			u.menuActions[id] = action
-			label := outbound + u.c.delayLabelSuffix(outbound)
+			label := outbound
+			if label == "" && selector.Auto {
+				label = "自动"
+			}
+			label += u.c.delayLabelSuffix(outbound)
 			if isNested {
 				appendMenu(selectorMenu, flags, uintptr(id), label)
 			} else {
@@ -225,12 +231,14 @@ func (u *mainUI) appendNodeMenu(menu uintptr) {
 		}
 	}
 
-	appendMenu(sub, mfSeparator, 0, "")
-	speedFlags := uintptr(mfString)
-	if u.c.speedTestRunning() || u.c.supervisor.currentState() != csRunning {
-		speedFlags |= mfGrayed
+	if u.c.supportsSpeedTest() {
+		appendMenu(sub, mfSeparator, 0, "")
+		speedFlags := uintptr(mfString)
+		if u.c.speedTestRunning() || u.c.supervisor.currentState() != csRunning {
+			speedFlags |= mfGrayed
+		}
+		appendMenu(sub, speedFlags, idMenuSpeedTest, "全部测速")
 	}
-	appendMenu(sub, speedFlags, idMenuSpeedTest, "全部测速")
 
 	appendSubMenu(menu, sub, "节点")
 }

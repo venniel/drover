@@ -288,6 +288,62 @@ func TestParseHelpers(t *testing.T) {
 	}
 }
 
+func TestXrayOptions(t *testing.T) {
+	dir := t.TempDir()
+	defaults := loadOptions(filepath.Join(dir, optionsFilename))
+	if defaults.XrayExe != filepath.Join(dir, "xray.exe") {
+		t.Errorf("XrayExe default = %q", defaults.XrayExe)
+	}
+	if defaults.XrayConfigFile != filepath.Join(dir, "xray.json") {
+		t.Errorf("XrayConfigFile default = %q", defaults.XrayConfigFile)
+	}
+	if defaults.coreExe(coreXray) != defaults.XrayExe || defaults.coreConfigFile(coreXray) != defaults.XrayConfigFile {
+		t.Error("coreExe/coreConfigFile should resolve xray options")
+	}
+
+	ini := filepath.Join(dir, optionsFilename)
+	content := "[" + optionsSection + "]\n" +
+		"core = xray\n" +
+		"xray-exe = xcore\\xray.exe\n" +
+		"xray-config-file = xray-config.json\n"
+	if err := os.WriteFile(ini, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts := loadOptions(ini)
+	if opts.Core != coreXray {
+		t.Errorf("Core = %v, want xray", opts.Core)
+	}
+	if want := filepath.Join(dir, "xcore", "xray.exe"); opts.XrayExe != want {
+		t.Errorf("XrayExe = %q, want %q", opts.XrayExe, want)
+	}
+	if want := filepath.Join(dir, "xray-config.json"); opts.XrayConfigFile != want {
+		t.Errorf("XrayConfigFile = %q, want %q", opts.XrayConfigFile, want)
+	}
+
+	paths := corePaths{
+		SBExe:            filepath.Join(dir, "sb.exe"),
+		SBConfigFile:     filepath.Join(dir, "sb.json"),
+		MihomoExe:        filepath.Join(dir, "mh.exe"),
+		MihomoConfigFile: filepath.Join(dir, "mh.yaml"),
+		XrayExe:          filepath.Join(dir, "xr.exe"),
+		XrayConfigFile:   filepath.Join(dir, "xr.json"),
+	}
+	if err := saveOptions(ini, coreXray, paths, smlAuto); err != nil {
+		t.Fatal(err)
+	}
+	opts = loadOptions(ini)
+	if opts.Core != coreXray || opts.XrayExe != paths.XrayExe || opts.XrayConfigFile != paths.XrayConfigFile {
+		t.Errorf("round trip xray options = %+v", opts)
+	}
+
+	if parseCoreKind("xray") != coreXray || parseCoreKind(" XRAY ") != coreXray {
+		t.Error("parseCoreKind should recognize xray case-insensitively")
+	}
+	if coreKindToValue(coreXray) != "xray" || coreXray.String() != "xray" {
+		t.Error("xray core kind value mismatch")
+	}
+}
+
 func TestINIHelpers(t *testing.T) {
 	lines := []string{
 		"; comment",

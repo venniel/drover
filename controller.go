@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -73,6 +74,12 @@ func readCoreConfig(kind coreKind, text string) (parsedConfig, error) {
 			return cfg, err
 		}
 		return cfg, checkMihomoConfig(cfg)
+	case coreXray:
+		cfg, err := readXrayConfig(text)
+		if err != nil {
+			return cfg, err
+		}
+		return cfg, checkXrayConfig(cfg)
 	default:
 		cfg, err := readSingBoxConfig(text)
 		if err != nil {
@@ -137,8 +144,7 @@ func newController(flags appFlags) (*controller, error) {
 	if c.coreKind == coreMihomo {
 		externalUI = resolveExternalUI(configPath, cfg.ClashAPI.ExternalUI)
 	}
-	c.supervisor = newCoreSupervisor(c.coreKind, corePath, externalUI, cfg.ClashAPI,
-		cfg.InjectAPI, cfg.FixedModes, c.logger, c.dispatchCoreEvent)
+	c.supervisor = newCoreSupervisor(c.coreKind, corePath, externalUI, cfg, c.logger, c.dispatchCoreEvent)
 
 	return c, nil
 }
@@ -334,8 +340,12 @@ func (c *controller) refreshSelectorSnapshot() {
 	for i := range c.selectors {
 		name := c.selectors[i].Name
 		if members, ok := snapshot.Members[name]; ok {
-			c.selectors[i].Outbounds = members
-			c.selectors[i].DefaultIndex = -1
+			c.selectors[i].Outbounds = mergeSelectorMembers(c.selectors[i], members)
+			if c.selectors[i].Auto {
+				c.selectors[i].DefaultIndex = 0
+			} else {
+				c.selectors[i].DefaultIndex = -1
+			}
 		}
 		if now, ok := snapshot.States[name]; ok {
 			c.selectorStates[name] = now
@@ -343,14 +353,53 @@ func (c *controller) refreshSelectorSnapshot() {
 	}
 }
 
+// mergeSelectorMembers keeps the Xray balancer's synthetic auto entry and
+// preserves the existing member order for members the core still reports.
+func mergeSelectorMembers(sel configSelector, live []string) []string {
+	if !sel.Auto {
+		return slices.Clone(live)
+	}
+
+	inLive := make(map[string]bool, len(live))
+	for _, member := range live {
+		inLive[member] = true
+	}
+
+	merged := make([]string, 1, len(live)+1)
+	seen := make(map[string]bool, len(live))
+	for _, member := range sel.Outbounds[1:] {
+		if inLive[member] && !seen[member] {
+			merged = append(merged, member)
+			seen[member] = true
+		}
+	}
+	var extras []string
+	for _, member := range live {
+		if member != "" && !seen[member] {
+			extras = append(extras, member)
+			seen[member] = true
+		}
+	}
+	sort.Strings(extras)
+	return append(merged, extras...)
+}
+
 func (c *controller) selectorNow(name string) (string, bool) {
 	value, ok := c.selectorStates[name]
 	return value, ok
 }
 
+func (c *controller) supportsSpeedTest() bool {
+	return c.coreKind != coreXray
+}
+
 // startSpeedTest launches a background delay test round. It never blocks the
 // menu command handler and is a no-op while a round is already running.
 func (c *controller) startSpeedTest() bool {
+	if !c.supportsSpeedTest() {
+		c.log("Delay test skipped: not supported by this core.")
+		return false
+	}
 	if c.supervisor == nil || c.supervisor.currentState() != csRunning {
 		c.log("Delay test skipped: the core is not running.")
 		return false
@@ -411,8 +460,11 @@ func (c *controller) dashboardURL() string {
 }
 
 func (c *controller) homepageURL() string {
-	if c.coreKind == coreMihomo {
+	switch c.coreKind {
+	case coreMihomo:
 		return "https://github.com/MetaCubeX/mihomo"
+	case coreXray:
+		return "https://github.com/XTLS/Xray-core"
 	}
 	return "https://github.com/sagernet/sing-box"
 }
@@ -423,6 +475,9 @@ func (c *controller) menuVersionLabel() string {
 	}
 	if c.coreKind == coreMihomo {
 		return "mihomo " + c.coreVersion
+	}
+	if c.coreKind == coreXray {
+		return "xray " + c.coreVersion
 	}
 	return c.coreVersion
 }

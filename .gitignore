@@ -4,6 +4,7 @@
 # Local cores and their working directories
 /sing-box.exe
 /mihomo.exe
+/xray.exe
 /config/
 
 # Settings and logs written at runtime
