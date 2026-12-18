@@ -226,6 +226,10 @@ func decodeJSONObject(text string) (map[string]any, error) {
 	return root, nil
 }
 
+func validProxyPort(port int) bool {
+	return port >= 1 && port <= 65535
+}
+
 func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }

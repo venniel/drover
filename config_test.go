@@ -149,6 +149,7 @@ func TestReadSingBoxConfigMixedListenHost(t *testing.T) {
 		{`{"type":"mixed","listen_port":2080}`, "127.0.0.1", 2080},
 		{`{"type":"mixed","listen":"192.168.1.5","listen_port":2080}`, "192.168.1.5", 2080},
 		{`{"type":"mixed","listen":"127.0.0.1","listen_port":0}`, "", 0},
+		{`{"type":"mixed","listen":"127.0.0.1","listen_port":70000}`, "", 0},
 	}
 	for _, c := range cases {
 		cfg, err := readSingBoxConfig(`{"inbounds":[` + c.inbound + `]}`)
@@ -165,6 +166,7 @@ func TestReadSingBoxConfigMixedListenHost(t *testing.T) {
 func TestReadSingBoxConfigIgnoresUnusableAndNonMixedInbounds(t *testing.T) {
 	cfg, err := readSingBoxConfig(`{
 	  "inbounds": [
+	    {"type": "mixed", "listen": "0.0.0.0", "listen_port": 70000},
 	    {"type": "mixed", "listen": "127.0.0.1", "listen_port": 2080},
 	    {"type": "mixed", "listen": "0.0.0.0", "listen_port": 0}
 	  ]
@@ -471,6 +473,8 @@ func TestReadMihomoConfigPortPreference(t *testing.T) {
 		{"mixed-port: 7890\nport: 8080\nsocks-port: 1080\n", 7890, false},
 		{"port: 8080\nsocks-port: 1080\n", 8080, false},
 		{"socks-port: 1080\n", 1080, true},
+		{"mixed-port: 70000\nport: 8080\n", 8080, false},
+		{"socks-port: 70000\n", 0, false},
 	}
 	for _, c := range cases {
 		cfg, err := readMihomoConfig(c.text)

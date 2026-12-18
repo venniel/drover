@@ -168,6 +168,17 @@ func TestReadXrayConfigProxyPriority(t *testing.T) {
 			config: `{"inbounds":[{"protocol":"tun","port":0}],"outbounds":[]}`,
 			port:   0,
 		},
+		{
+			name:   "out of range port ignored",
+			config: `{"inbounds":[{"protocol":"mixed","listen":"127.0.0.1","port":70000}],"outbounds":[]}`,
+			port:   0,
+		},
+		{
+			name:   "invalid mixed port falls back to http",
+			config: `{"inbounds":[{"protocol":"mixed","port":70000},{"protocol":"http","port":8080}],"outbounds":[]}`,
+			host:   "127.0.0.1",
+			port:   8080,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

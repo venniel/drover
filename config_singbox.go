@@ -106,7 +106,7 @@ func readSingBoxConfig(jsonText string) (parsedConfig, error) {
 			inboundType := getString(obj, "type")
 			if strings.EqualFold(inboundType, "mixed") && cfg.ProxyPort == 0 {
 				port := parseIntSafe(getString(obj, "listen_port"))
-				if port > 0 {
+				if validProxyPort(port) {
 					cfg.ProxyHost = proxyHostFromBindAddress(getString(obj, "listen"))
 					cfg.ProxyPort = port
 				}
@@ -176,7 +176,7 @@ func readSingBoxConfig(jsonText string) (parsedConfig, error) {
 }
 
 func checkSingBoxConfig(cfg parsedConfig) error {
-	if cfg.ProxyHost == "" || cfg.ProxyPort < 1 {
+	if cfg.ProxyHost == "" || !validProxyPort(cfg.ProxyPort) {
 		return fmt.Errorf("No suitable mixed inbound found for the system proxy.")
 	}
 	return nil

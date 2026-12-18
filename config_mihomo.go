@@ -31,11 +31,11 @@ func readMihomoConfig(text string) (parsedConfig, error) {
 	httpPort := intFromNode(mappingChild(root, "port"))
 	socksPort := intFromNode(mappingChild(root, "socks-port"))
 	switch {
-	case mixedPort > 0:
+	case validProxyPort(mixedPort):
 		cfg.ProxyPort = mixedPort
-	case httpPort > 0:
+	case validProxyPort(httpPort):
 		cfg.ProxyPort = httpPort
-	case socksPort > 0:
+	case validProxyPort(socksPort):
 		cfg.ProxyPort = socksPort
 		cfg.ProxyIsSocks = true
 	}
@@ -108,7 +108,7 @@ func readMihomoConfig(text string) (parsedConfig, error) {
 }
 
 func checkMihomoConfig(cfg parsedConfig) error {
-	if cfg.ProxyPort < 1 {
+	if !validProxyPort(cfg.ProxyPort) {
 		return fmt.Errorf("No suitable mixed-port or port found for the system proxy.")
 	}
 	return nil

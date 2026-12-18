@@ -62,7 +62,7 @@ func readXrayConfig(text string) (parsedConfig, error) {
 }
 
 func checkXrayConfig(cfg parsedConfig) error {
-	if cfg.ProxyHost == "" || cfg.ProxyPort < 1 {
+	if cfg.ProxyHost == "" || !validProxyPort(cfg.ProxyPort) {
 		return fmt.Errorf("No suitable mixed, http, or socks inbound found for the system proxy.")
 	}
 	return nil
@@ -100,7 +100,7 @@ func parseXrayInbounds(root map[string]any, cfg *parsedConfig) {
 			continue
 		}
 		port := parseIntSafe(stringValue(obj["port"]))
-		if port < 1 || prio <= bestPrio {
+		if !validProxyPort(port) || prio <= bestPrio {
 			continue
 		}
 		bestPrio = prio
