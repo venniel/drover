@@ -1,8 +1,10 @@
 package main
 
 import (
+	"net"
 	"runtime"
 	"strconv"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -67,14 +69,18 @@ func setProxyOptions(proxyStr string) bool {
 }
 
 func enableSystemProxy(host string, port int, socksOnly bool) bool {
+	return setProxyOptions(proxyServerString(host, port, socksOnly))
+}
+
+func proxyServerString(host string, port int, socksOnly bool) string {
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	address := net.JoinHostPort(host, strconv.Itoa(port))
 	if socksOnly {
-		return setProxyOptions("socks=" + host + ":" + strconv.Itoa(port))
+		return "socks=" + address
 	}
-	value := host + ":" + strconv.Itoa(port)
 	// Browsers send ws/wss through the "socks=" entry (RFC 6455) and treat it
 	// as SOCKS4, which drops the hostname; keep only the HTTP(S) entries.
-	proxyStr := "http=" + value + ";https=" + value
-	return setProxyOptions(proxyStr)
+	return "http=" + address + ";https=" + address
 }
 
 func disableSystemProxy() bool {
