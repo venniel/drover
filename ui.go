@@ -428,7 +428,7 @@ func (u *mainUI) toggleSystemProxy(enable, updateIcon, persist bool) {
 		u.isSystemProxyActive = !u.c.disableSystemProxy()
 	}
 	if persist {
-		u.c.storeSystemProxy(enable)
+		u.c.storeSystemProxy(u.isSystemProxyActive)
 	}
 	if updateIcon {
 		u.updateTrayIcon()
