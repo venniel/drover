@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
 	"strconv"
@@ -31,17 +30,9 @@ func readXrayConfig(text string) (parsedConfig, error) {
 		XrayOutboundProtocols: map[string]string{},
 	}
 
-	normalized := normalizeJSON(text)
-	dec := json.NewDecoder(strings.NewReader(normalized))
-	dec.UseNumber()
-
-	var rootValue any
-	if err := dec.Decode(&rootValue); err != nil {
-		return cfg, fmt.Errorf("Configuration file is corrupted or contains invalid JSON.")
-	}
-	root, ok := rootValue.(map[string]any)
-	if !ok {
-		return cfg, fmt.Errorf("Invalid JSON.")
+	root, err := decodeJSONObject(text)
+	if err != nil {
+		return cfg, err
 	}
 
 	parseXrayInbounds(root, &cfg)

@@ -92,17 +92,9 @@ func normalizeJSON(src string) string {
 func readSingBoxConfig(jsonText string) (parsedConfig, error) {
 	cfg := parsedConfig{Kind: coreSingBox}
 
-	normalized := normalizeJSON(jsonText)
-	dec := json.NewDecoder(strings.NewReader(normalized))
-	dec.UseNumber()
-
-	var rootValue any
-	if err := dec.Decode(&rootValue); err != nil {
-		return cfg, fmt.Errorf("Configuration file is corrupted or contains invalid JSON.")
-	}
-	root, ok := rootValue.(map[string]any)
-	if !ok {
-		return cfg, fmt.Errorf("Invalid JSON.")
+	root, err := decodeJSONObject(jsonText)
+	if err != nil {
+		return cfg, err
 	}
 
 	if inbounds, ok := root["inbounds"].([]any); ok {

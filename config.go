@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
@@ -208,6 +209,21 @@ func readConfigText(path string) (string, error) {
 	}
 	text, _ := decodeTextBytes(data)
 	return text, nil
+}
+
+func decodeJSONObject(text string) (map[string]any, error) {
+	dec := json.NewDecoder(strings.NewReader(normalizeJSON(text)))
+	dec.UseNumber()
+
+	var value any
+	if err := dec.Decode(&value); err != nil {
+		return nil, fmt.Errorf("Configuration file is corrupted or contains invalid JSON.")
+	}
+	root, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("Invalid JSON.")
+	}
+	return root, nil
 }
 
 func hasPrefixFold(s, prefix string) bool {
