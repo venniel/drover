@@ -17,3 +17,7 @@
 # Editors
 .idea/
 .vscode/
+
+# Agent scratch and session state
+/.box-agent/
+/.box-agent-scratch/
