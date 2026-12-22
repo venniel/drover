@@ -74,6 +74,12 @@ func readCoreConfig(kind coreKind, text string) (parsedConfig, error) {
 			return cfg, err
 		}
 		return cfg, checkMihomoConfig(cfg)
+	case coreConcord:
+		cfg, err := readConcordConfig(text)
+		if err != nil {
+			return cfg, err
+		}
+		return cfg, checkMihomoConfig(cfg)
 	case coreXray:
 		cfg, err := readXrayConfig(text)
 		if err != nil {
@@ -133,7 +139,7 @@ func newController(flags appFlags) (*controller, error) {
 		return fail(fmt.Errorf("%s executable not found.", c.coreKind.String()))
 	}
 
-	if c.coreKind == coreMihomo {
+	if c.coreKind == coreMihomo || c.coreKind == coreConcord {
 		homeDir := filepath.Join(filepath.Dir(corePath), coreWorkDirName)
 		if err := os.MkdirAll(homeDir, 0o755); err != nil {
 			return fail(fmt.Errorf("Failed to create the core data directory %s: %v", homeDir, err))
@@ -463,6 +469,8 @@ func (c *controller) homepageURL() string {
 	switch c.coreKind {
 	case coreMihomo:
 		return "https://github.com/MetaCubeX/mihomo"
+	case coreConcord:
+		return "https://github.com/concord-net/concord"
 	case coreXray:
 		return "https://github.com/XTLS/Xray-core"
 	}
@@ -475,6 +483,9 @@ func (c *controller) menuVersionLabel() string {
 	}
 	if c.coreKind == coreMihomo {
 		return "mihomo " + c.coreVersion
+	}
+	if c.coreKind == coreConcord {
+		return "concord " + c.coreVersion
 	}
 	if c.coreKind == coreXray {
 		return "xray " + c.coreVersion

@@ -16,7 +16,19 @@ const (
 )
 
 func readMihomoConfig(text string) (parsedConfig, error) {
-	cfg := parsedConfig{Kind: coreMihomo}
+	return readClashConfig(text, coreMihomo)
+}
+
+func readConcordConfig(text string) (parsedConfig, error) {
+	return readClashConfig(text, coreConcord)
+}
+
+// readClashConfig parses the Clash profile shared by mihomo and concord. The
+// two cores accept the same YAML, but inject a missing controller differently:
+// mihomo gets command-line flags, while concord needs the keys written into the
+// profile it is started with.
+func readClashConfig(text string, kind coreKind) (parsedConfig, error) {
+	cfg := parsedConfig{Kind: kind}
 
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
@@ -78,25 +90,39 @@ func readMihomoConfig(text string) (parsedConfig, error) {
 		ExternalUI:         strings.TrimSpace(stringFromNode(mappingChild(root, "external-ui"))),
 		Secret:             stringFromNode(mappingChild(root, "secret")),
 	}
+	baseText := text
 	if !cfg.ClashAPI.IsConfigured() {
 		cfg.ClashAPI.ExternalController = defaultExternalController
 		cfg.ClashAPI.Secret = defaultExternalSecret
-		cfg.InjectAPI = true
+		if kind == coreConcord {
+			// Concord has no -ext-ctl/-secret switches, so the profile itself
+			// has to carry the controller it should serve.
+			setMappingString(root, "external-controller", cfg.ClashAPI.ExternalController)
+			setMappingString(root, "secret", cfg.ClashAPI.Secret)
+			rendered, err := encodeYAML(&doc)
+			if err != nil {
+				return cfg, fmt.Errorf("Failed to serialize configuration.")
+			}
+			baseText = rendered
+		} else {
+			cfg.InjectAPI = true
+		}
 	}
 
 	cfg.FixedModes = []string{"rule", "global", "direct"}
-	if mappingChild(root, "script") != nil {
+	// Script mode is a mihomo feature; concord rejects profiles that ask for it.
+	if kind == coreMihomo && mappingChild(root, "script") != nil {
 		cfg.FixedModes = append(cfg.FixedModes, "script")
 	}
 
-	cfg.ConfigWithTun = text
-	cfg.ConfigWithoutTun = text
+	cfg.ConfigWithTun = baseText
+	cfg.ConfigWithoutTun = baseText
 	if cfg.HasTun {
-		withTun, err := renderConfigWithTun(text, true)
+		withTun, err := renderConfigWithTun(baseText, true)
 		if err != nil {
 			return cfg, fmt.Errorf("Failed to serialize configuration.")
 		}
-		withoutTun, err := renderConfigWithTun(text, false)
+		withoutTun, err := renderConfigWithTun(baseText, false)
 		if err != nil {
 			return cfg, fmt.Errorf("Failed to serialize configuration.")
 		}
@@ -143,10 +169,14 @@ func renderConfigWithTun(text string, enable bool) (string, error) {
 	}
 	setMappingBool(tun, "enable", enable)
 
+	return encodeYAML(&doc)
+}
+
+func encodeYAML(doc *yaml.Node) (string, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		enc.Close()
 		return "", err
 	}
@@ -182,15 +212,12 @@ func setMappingNode(m *yaml.Node, key string, value *yaml.Node) {
 
 func setMappingBool(m *yaml.Node, key string, value bool) {
 	scalar := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(value)}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if strings.EqualFold(m.Content[i].Value, key) {
-			m.Content[i+1] = scalar
-			return
-		}
-	}
-	m.Content = append(m.Content,
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
-		scalar)
+	setMappingNode(m, key, scalar)
+}
+
+func setMappingString(m *yaml.Node, key, value string) {
+	scalar := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
+	setMappingNode(m, key, scalar)
 }
 
 func stringFromNode(n *yaml.Node) string {

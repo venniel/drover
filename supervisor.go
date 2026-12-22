@@ -308,6 +308,9 @@ func (s *coreSupervisor) startProcess(configText string) error {
 	if s.kind == coreMihomo {
 		return s.startMihomoProcess(configText)
 	}
+	if s.kind == coreConcord {
+		return s.startConcordProcess(configText)
+	}
 	if s.kind == coreXray {
 		return s.startXrayProcess(configText)
 	}
@@ -483,6 +486,69 @@ func (s *coreSupervisor) startMihomoProcess(configText string) error {
 	return nil
 }
 
+func (s *coreSupervisor) startConcordProcess(configText string) error {
+	tempPath, err := writeTempConfig(configText, ".yaml")
+	if err != nil {
+		return err
+	}
+	removeTemp := true
+	defer func() {
+		if removeTemp {
+			_ = os.Remove(tempPath)
+		}
+	}()
+
+	job, err := s.newJob()
+	if err != nil {
+		return err
+	}
+	closeJob := true
+	defer func() {
+		if closeJob {
+			_ = windows.CloseHandle(job)
+		}
+	}()
+
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("CreatePipe (output) failed: %v", err)
+	}
+
+	homeDir := filepath.Join(filepath.Dir(s.exePath), coreWorkDirName)
+	cmd := exec.Command(s.exePath, "run", "-c", tempPath, "-d", homeDir)
+	cmd.Dir = homeDir
+	cmd.Stdout = outW
+	cmd.Stderr = outW
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow: true,
+		// CREATE_NEW_PROCESS_GROUP disables CTRL+C for the new group, and
+		// concord's Windows build only handles CTRL_C_EVENT. It gets its own
+		// console instead, so CTRL+C stays enabled; sendGracefulSignal
+		// attaches to that console and ignores CTRL+C in this process.
+		CreationFlags: windows.CREATE_NEW_CONSOLE,
+	}
+
+	// A parent that inherited "ignore CTRL+C" passes that flag to the new
+	// console process. Concord relies on CTRL_C_EVENT, so clear it before
+	// creating the process; sendGracefulSignal sets it again while signalling.
+	pSetConsoleCtrlHandler.Call(0, 0)
+	if err := cmd.Start(); err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		return fmt.Errorf("CreateProcess failed: %v", err)
+	}
+	_ = outW.Close()
+
+	if err := s.attachProcess(cmd, job, outR); err != nil {
+		_ = outR.Close()
+		return err
+	}
+	closeJob = false
+	removeTemp = false
+	s.tempConfig = tempPath
+	return nil
+}
+
 func (s *coreSupervisor) startXrayProcess(configText string) error {
 	tempPath, err := writeTempConfig(configText, ".json")
 	if err != nil {
@@ -564,7 +630,16 @@ func (s *coreSupervisor) sendGracefulSignal(processID uint32) bool {
 	defer pFreeConsole.Call()
 
 	pSetConsoleCtrlHandler.Call(0, 1)
-	err := windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, processID)
+	ctrlEvent := uint32(windows.CTRL_BREAK_EVENT)
+	groupID := processID
+	if s.kind == coreConcord {
+		// Concord's Windows process only listens for CTRL_C_EVENT. CTRL_C
+		// cannot target a process group, so it goes to the console and the
+		// handler above keeps this process from reacting to it.
+		ctrlEvent = windows.CTRL_C_EVENT
+		groupID = 0
+	}
+	err := windows.GenerateConsoleCtrlEvent(ctrlEvent, groupID)
 	time.Sleep(10 * time.Millisecond)
 	pSetConsoleCtrlHandler.Call(0, 0)
 	if err != nil {
@@ -1103,21 +1178,27 @@ func classifyLogEntry(line string) logEntryKind {
 }
 
 // mihomo uses logrus text output (level=fatal/level=error) and older
-// ERRO[/FATA[ levels; sing-box uses timestamped FATAL/PANIC entries.
+// ERRO[/FATA[ levels; sing-box uses timestamped FATAL/PANIC entries; concord
+// writes [ERROR]/[FATAL] prefixes and Rust panics.
 func isFatalLine(line string) bool {
 	lower := strings.ToLower(line)
 	return strings.Contains(lower, "level=fatal") ||
 		strings.Contains(lower, "level=panic") ||
+		strings.Contains(lower, "panicked at") ||
 		strings.HasPrefix(line, "panic:") ||
 		strings.HasPrefix(line, "fatal error:") ||
 		strings.HasPrefix(line, "FATA[") ||
 		strings.HasPrefix(line, "PANIC") ||
+		strings.HasPrefix(line, "[ERROR]") ||
+		strings.HasPrefix(line, "[FATAL]") ||
 		strings.HasPrefix(line, "Failed to start:")
 }
 
 func isErrorLine(line string) bool {
 	lower := strings.ToLower(line)
-	return strings.Contains(lower, "level=error") || strings.HasPrefix(line, "ERRO[")
+	return strings.Contains(lower, "level=error") ||
+		strings.HasPrefix(line, "ERRO[") ||
+		strings.HasPrefix(line, "[ERROR]")
 }
 
 func extractCriticalError(captured string) string {

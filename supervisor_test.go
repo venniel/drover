@@ -161,6 +161,22 @@ func TestExtractCriticalErrorXray(t *testing.T) {
 	}
 }
 
+func TestExtractCriticalErrorConcord(t *testing.T) {
+	logText := "[INFO] RESTful API listening at: 127.0.0.1:9090\n" +
+		"[WARNING] tun.dns-mode: key is not supported by this core and is ignored\n" +
+		"[ERROR] load profile: rule 3: unknown type\n" +
+		"[INFO] stopped"
+	want := "[ERROR] load profile: rule 3: unknown type\r\n[INFO] stopped"
+	if got := extractCriticalError(logText); got != want {
+		t.Errorf("concord error = %q, want %q", got, want)
+	}
+
+	panicText := "[INFO] started\nthread 'main' panicked at src/main.rs:42:5:\nboom"
+	if got := extractCriticalError(panicText); !strings.Contains(got, "panicked at") {
+		t.Errorf("concord panic = %q, want panic line", got)
+	}
+}
+
 func TestQuerySelectorSnapshot(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proxies" {

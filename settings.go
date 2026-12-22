@@ -57,7 +57,7 @@ type settingsDialog struct {
 	initialKind       coreKind
 	initialCoreExe    string
 	initialConfigFile string
-	paths             [3]corePathSet
+	paths             [coreKindCount]corePathSet
 	selectedLayout    selectorMenuLayout
 	restartRequired   bool
 	hasError          bool
@@ -143,6 +143,7 @@ func newSettingsDialog(owner uintptr, firstRun bool, errorMessage string) (*sett
 	s.paths[coreSingBox] = corePathSet{Exe: settingsPath(opts.SBExe), Config: settingsPath(opts.SBConfigFile)}
 	s.paths[coreMihomo] = corePathSet{Exe: settingsPath(opts.MihomoExe), Config: settingsPath(opts.MihomoConfigFile)}
 	s.paths[coreXray] = corePathSet{Exe: settingsPath(opts.XrayExe), Config: settingsPath(opts.XrayConfigFile)}
+	s.paths[coreConcord] = corePathSet{Exe: settingsPath(opts.ConcordExe), Config: settingsPath(opts.ConcordConfigFile)}
 	s.initialCoreExe = s.paths[opts.Core].Exe
 	s.initialConfigFile = s.paths[opts.Core].Config
 
@@ -181,6 +182,7 @@ func newSettingsDialog(owner uintptr, firstRun bool, errorMessage string) (*sett
 	sendMessage(s.hCoreTypeCombo, cbAddString, 0, uintptr(unsafe.Pointer(utf16Ptr(coreSingBox.String()))))
 	sendMessage(s.hCoreTypeCombo, cbAddString, 0, uintptr(unsafe.Pointer(utf16Ptr(coreMihomo.String()))))
 	sendMessage(s.hCoreTypeCombo, cbAddString, 0, uintptr(unsafe.Pointer(utf16Ptr(coreXray.String()))))
+	sendMessage(s.hCoreTypeCombo, cbAddString, 0, uintptr(unsafe.Pointer(utf16Ptr(coreConcord.String()))))
 	sendMessage(s.hCoreTypeCombo, cbSetCurSel, uintptr(int(s.coreType)), 0)
 
 	current := s.paths[s.coreType]
@@ -365,6 +367,8 @@ func (s *settingsDialog) coreTypeChanged() {
 		next = coreMihomo
 	case int(coreXray):
 		next = coreXray
+	case int(coreConcord):
+		next = coreConcord
 	}
 	if next == s.coreType {
 		return
@@ -493,7 +497,7 @@ func (s *settingsDialog) browseCore() {
 
 func (s *settingsDialog) browseConfig() {
 	filterText := "配置文件 (*.json)\x00*.json\x00所有文件 (*.*)\x00*.*\x00"
-	if s.coreType == coreMihomo {
+	if s.coreType == coreMihomo || s.coreType == coreConcord {
 		filterText = "配置文件 (*.yaml;*.yml)\x00*.yaml;*.yml\x00所有文件 (*.*)\x00*.*\x00"
 	} else if s.coreType == coreXray {
 		filterText = "配置文件 (*.json;*.jsonc)\x00*.json;*.jsonc\x00所有文件 (*.*)\x00*.*\x00"
@@ -581,12 +585,14 @@ func (s *settingsDialog) save() {
 	}
 
 	paths := corePaths{
-		SBExe:            settingsPath(s.paths[coreSingBox].Exe),
-		SBConfigFile:     settingsPath(s.paths[coreSingBox].Config),
-		MihomoExe:        settingsPath(s.paths[coreMihomo].Exe),
-		MihomoConfigFile: settingsPath(s.paths[coreMihomo].Config),
-		XrayExe:          settingsPath(s.paths[coreXray].Exe),
-		XrayConfigFile:   settingsPath(s.paths[coreXray].Config),
+		SBExe:             settingsPath(s.paths[coreSingBox].Exe),
+		SBConfigFile:      settingsPath(s.paths[coreSingBox].Config),
+		MihomoExe:         settingsPath(s.paths[coreMihomo].Exe),
+		MihomoConfigFile:  settingsPath(s.paths[coreMihomo].Config),
+		XrayExe:           settingsPath(s.paths[coreXray].Exe),
+		XrayConfigFile:    settingsPath(s.paths[coreXray].Config),
+		ConcordExe:        settingsPath(s.paths[coreConcord].Exe),
+		ConcordConfigFile: settingsPath(s.paths[coreConcord].Config),
 	}
 	if err := saveOptions(s.optionsFile, selected, paths, layout); err != nil {
 		s.showError("保存设置失败：" + err.Error())

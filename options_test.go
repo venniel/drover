@@ -26,6 +26,12 @@ func TestLoadOptionsDefaults(t *testing.T) {
 	if want := filepath.Join(dir, "config.yaml"); opts.MihomoConfigFile != want {
 		t.Errorf("MihomoConfigFile = %q, want %q", opts.MihomoConfigFile, want)
 	}
+	if want := filepath.Join(dir, "concord.exe"); opts.ConcordExe != want {
+		t.Errorf("ConcordExe = %q, want %q", opts.ConcordExe, want)
+	}
+	if want := filepath.Join(dir, "config.yaml"); opts.ConcordConfigFile != want {
+		t.Errorf("ConcordConfigFile = %q, want %q", opts.ConcordConfigFile, want)
+	}
 	if opts.SystemProxyAuto {
 		t.Error("SystemProxyAuto should default to false")
 	}
@@ -270,10 +276,14 @@ func TestParseHelpers(t *testing.T) {
 	if parseCoreKind("mihomo") != coreMihomo || parseCoreKind(" MIHOMO ") != coreMihomo {
 		t.Error("parseCoreKind should recognize mihomo case-insensitively")
 	}
+	if parseCoreKind("concord") != coreConcord || parseCoreKind(" CONCORD ") != coreConcord {
+		t.Error("parseCoreKind should recognize concord case-insensitively")
+	}
 	if parseCoreKind("sing-box") != coreSingBox || parseCoreKind("") != coreSingBox || parseCoreKind("unknown") != coreSingBox {
 		t.Error("parseCoreKind should default to sing-box")
 	}
-	if coreKindToValue(coreMihomo) != "mihomo" || coreKindToValue(coreSingBox) != "sing-box" {
+	if coreKindToValue(coreMihomo) != "mihomo" || coreKindToValue(coreSingBox) != "sing-box" ||
+		coreKindToValue(coreConcord) != "concord" {
 		t.Error("coreKindToValue mismatch")
 	}
 
@@ -341,6 +351,53 @@ func TestXrayOptions(t *testing.T) {
 	}
 	if coreKindToValue(coreXray) != "xray" || coreXray.String() != "xray" {
 		t.Error("xray core kind value mismatch")
+	}
+}
+
+func TestConcordOptions(t *testing.T) {
+	dir := t.TempDir()
+	defaults := loadOptions(filepath.Join(dir, optionsFilename))
+	if defaults.ConcordExe != filepath.Join(dir, "concord.exe") {
+		t.Errorf("ConcordExe default = %q", defaults.ConcordExe)
+	}
+	if defaults.ConcordConfigFile != filepath.Join(dir, "config.yaml") {
+		t.Errorf("ConcordConfigFile default = %q", defaults.ConcordConfigFile)
+	}
+	if defaults.coreExe(coreConcord) != defaults.ConcordExe ||
+		defaults.coreConfigFile(coreConcord) != defaults.ConcordConfigFile {
+		t.Error("coreExe/coreConfigFile should resolve concord options")
+	}
+
+	ini := filepath.Join(dir, optionsFilename)
+	content := "[" + optionsSection + "]\n" +
+		"core = concord\n" +
+		"concord-exe = ccore\\concord.exe\n" +
+		"concord-config-file = concord.yaml\n"
+	if err := os.WriteFile(ini, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts := loadOptions(ini)
+	if opts.Core != coreConcord {
+		t.Errorf("Core = %v, want concord", opts.Core)
+	}
+	if want := filepath.Join(dir, "ccore", "concord.exe"); opts.ConcordExe != want {
+		t.Errorf("ConcordExe = %q, want %q", opts.ConcordExe, want)
+	}
+	if want := filepath.Join(dir, "concord.yaml"); opts.ConcordConfigFile != want {
+		t.Errorf("ConcordConfigFile = %q, want %q", opts.ConcordConfigFile, want)
+	}
+
+	paths := corePaths{
+		ConcordExe:        filepath.Join(dir, "c.exe"),
+		ConcordConfigFile: filepath.Join(dir, "c.yaml"),
+	}
+	if err := saveOptions(ini, coreConcord, paths, smlAuto); err != nil {
+		t.Fatal(err)
+	}
+	opts = loadOptions(ini)
+	if opts.Core != coreConcord || opts.ConcordExe != paths.ConcordExe ||
+		opts.ConcordConfigFile != paths.ConcordConfigFile {
+		t.Errorf("round trip concord options = %+v", opts)
 	}
 }
 

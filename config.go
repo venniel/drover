@@ -15,6 +15,9 @@ const (
 	coreSingBox coreKind = iota
 	coreMihomo
 	coreXray
+	coreConcord
+
+	coreKindCount = int(coreConcord) + 1
 )
 
 func (k coreKind) String() string {
@@ -23,6 +26,8 @@ func (k coreKind) String() string {
 		return "mihomo"
 	case coreXray:
 		return "xray"
+	case coreConcord:
+		return "concord"
 	}
 	return "sing-box"
 }
@@ -33,6 +38,8 @@ func parseCoreKind(value string) coreKind {
 		return coreMihomo
 	case "xray":
 		return coreXray
+	case "concord":
+		return coreConcord
 	default:
 		return coreSingBox
 	}
@@ -107,13 +114,14 @@ const onlineDashboardURL = "https://venniel.github.io/Yacd-meta"
 
 // DashboardURL returns the address opened by the tray menu's dashboard item.
 // Each core keeps its original behavior: sing-box points at the core-served
-// copy or the hosted yacd page, while mihomo passes controller details to the
-// hosted page and requires a configured controller.
+// copy or the hosted yacd page, while mihomo and concord pass controller
+// details to the served UI or the hosted page and require a configured
+// controller.
 func (c clashAPIConfig) DashboardURL(kind coreKind) string {
 	if kind == coreXray {
 		return ""
 	}
-	if kind == coreMihomo {
+	if kind == coreMihomo || kind == coreConcord {
 		if !c.IsConfigured() {
 			return ""
 		}

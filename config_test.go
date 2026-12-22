@@ -395,6 +395,96 @@ func TestReadMihomoConfig(t *testing.T) {
 	}
 }
 
+func TestReadConcordConfig(t *testing.T) {
+	cfg, err := readConcordConfig(sampleYAML)
+	if err != nil {
+		t.Fatalf("readConcordConfig: %v", err)
+	}
+
+	if cfg.Kind != coreConcord {
+		t.Errorf("Kind = %v, want concord", cfg.Kind)
+	}
+	if cfg.ProxyHost != "127.0.0.1" || cfg.ProxyPort != 7890 || cfg.ProxyIsSocks {
+		t.Errorf("proxy = %q:%d socks=%v", cfg.ProxyHost, cfg.ProxyPort, cfg.ProxyIsSocks)
+	}
+	if !cfg.HasTun {
+		t.Error("tun section was not detected")
+	}
+	if len(cfg.Selectors) != 1 || cfg.Selectors[0].Name != "Proxy" {
+		t.Fatalf("selectors parsed incorrectly: %+v", cfg.Selectors)
+	}
+	if !cfg.ClashAPI.IsConfigured() || cfg.ClashAPI.ExternalController != "127.0.0.1:9090" ||
+		cfg.ClashAPI.Secret != "s3cret" || cfg.ClashAPI.ExternalUI != "ui" {
+		t.Errorf("clash api parsed incorrectly: %+v", cfg.ClashAPI)
+	}
+	if cfg.InjectAPI {
+		t.Error("concord never injects the controller through command-line flags")
+	}
+	if strings.Join(cfg.FixedModes, ",") != "rule,global,direct" {
+		t.Errorf("modes = %v", cfg.FixedModes)
+	}
+	if !tunEnabled(t, cfg.ConfigWithTun) {
+		t.Error("ConfigWithTun should enable tun")
+	}
+	if tunEnabled(t, cfg.ConfigWithoutTun) {
+		t.Error("ConfigWithoutTun should disable tun")
+	}
+}
+
+func TestReadConcordConfigInjectsAPI(t *testing.T) {
+	text := "mixed-port: 7890\nport: 8080\n"
+	cfg, err := readConcordConfig(text)
+	if err != nil {
+		t.Fatalf("readConcordConfig: %v", err)
+	}
+	if cfg.InjectAPI {
+		t.Error("concord should write the controller into the profile, not use flags")
+	}
+	if cfg.ClashAPI.ExternalController != defaultExternalController || cfg.ClashAPI.Secret != defaultExternalSecret {
+		t.Errorf("injected API = %+v", cfg.ClashAPI)
+	}
+
+	root := parseDocument(t, cfg.ConfigWithoutTun)
+	if got := stringFromNode(mappingChild(root, "external-controller")); got != defaultExternalController {
+		t.Errorf("external-controller = %q, want %q", got, defaultExternalController)
+	}
+	if got := stringFromNode(mappingChild(root, "secret")); got != defaultExternalSecret {
+		t.Errorf("secret = %q, want %q", got, defaultExternalSecret)
+	}
+	if got := stringFromNode(mappingChild(root, "mixed-port")); got != "7890" {
+		t.Errorf("mixed-port = %q, want 7890", got)
+	}
+}
+
+func TestReadConcordConfigKeepsScriptOutOfModes(t *testing.T) {
+	text := "mixed-port: 1080\nscript:\n  code: |\n    def main(ctx, md):\n      return md\n"
+	cfg, err := readConcordConfig(text)
+	if err != nil {
+		t.Fatalf("readConcordConfig: %v", err)
+	}
+	if strings.Join(cfg.FixedModes, ",") != "rule,global,direct" {
+		t.Errorf("modes with script = %v", cfg.FixedModes)
+	}
+}
+
+func TestClashAPIDashboardURLConcord(t *testing.T) {
+	online := onlineDashboardURL + "/"
+
+	if got := (clashAPIConfig{}).DashboardURL(coreConcord); got != "" {
+		t.Errorf("DashboardURL without controller = %q, want empty", got)
+	}
+
+	cfg := clashAPIConfig{ExternalController: "127.0.0.1:9090"}
+	if got, want := cfg.DashboardURL(coreConcord), online+"?hostname=127.0.0.1&port=9090"; got != want {
+		t.Errorf("DashboardURL = %q, want %q", got, want)
+	}
+
+	cfg = clashAPIConfig{ExternalController: "127.0.0.1:9090", ExternalUI: "ui", Secret: "s3cret"}
+	if got, want := cfg.DashboardURL(coreConcord), "http://127.0.0.1:9090/ui/?secret=s3cret"; got != want {
+		t.Errorf("DashboardURL with local external-ui = %q, want %q", got, want)
+	}
+}
+
 func TestReadMihomoConfigProviderOnlyGroups(t *testing.T) {
 	text := `
 mixed-port: 7890

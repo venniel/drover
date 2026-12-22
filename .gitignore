@@ -5,6 +5,9 @@
 /sing-box.exe
 /mihomo.exe
 /xray.exe
+/concord.exe
+/concord_tsnet.dll
+/concord-package/
 /config/
 
 # Settings and logs written at runtime
